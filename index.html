@@ -1,25 +1,692 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>E-Waste Management Game</title>
-  <link rel="stylesheet" href="style.css" />
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Mini project — E-waste Management Game</title>
+<style>
+  /* Base styles for a single-page view */
+  *{box-sizing:border-box;font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif}
+  /* Remove all overflow to enforce single-page view */
+  html,body{height:100%;margin:0;background:#071029;color:#e6fbff;overflow:hidden;} 
+  .app{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;padding:12px; max-width: 1200px; margin: 0 auto;}
+  header{width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  h1{margin:0;font-size:20px}
+  /* Main content container (canvas + UI) */
+  .main{width:100%;display:flex;gap:10px;align-items:flex-start}
+  /* Canvas: 900px wide for fixed view */
+  canvas{background:#0b2b27;border-radius:8px;border:1px solid rgba(255,255,255,0.04);display:block; width: 900px; height: 600px;} 
+  /* UI: 260px wide for fixed view */
+  .ui{width:260px;display:flex;flex-direction:column;gap:10px; flex-shrink: 0;} 
+  .panel{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.03)}
+  .row{display:flex;gap:8px;align-items:center}
+  .btn{padding:8px 10px;border-radius:8px;background:linear-gradient(90deg,#00d4ff,#4bc0ff);border:none;color:#042033;font-weight:700;cursor:pointer; flex-grow: 1;}
+  .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:#dff6ff}
+  .small{font-size:13px;color:#bfeff6}
+  /* Custom color input styling for better visibility */
+  input[type="color"]{height:28px;width:50px;border:none;border-radius:4px;padding:2px;background:transparent;cursor:pointer;}
+  /* Responsive Breakpoint: Stacks UI below canvas only if screen is very narrow */
+  @media(max-width:1200px){ 
+    .main{flex-direction:column; align-items: center;} 
+    .ui{width:100%; max-width: 900px;}
+    canvas{width:100%; height: 60vh; max-width: 900px;}
+    html, body { overflow-y: auto; } /* Re-enable scroll if stacked */
+  }
+</style>
 </head>
 <body>
-  <h1>E-Waste Management Game ♻️</h1>
-  <canvas id="gameCanvas" width="800" height="600"></canvas>
+<div class="app">
+  <header>
+    <h1>🗺️ E‑Cycle City Simulator</h1>
+    <div class="small">
+      Score: <span id="score">0</span> | Best: <span id="bestScore">0</span> | Time: <span id="gameTime">0:00</span>
+      <br>Inventory: <span id="inventory">0</span>/<span id="capacity">3</span> &nbsp; Mode: <span id="modeLabel">On Foot</span>
+    </div>
+  </header>
 
-  <div class="controls">
-    <h3>Controls</h3>
-    <ul>
-      <li><b>W/A/S/D or ↑/↓/←/→:</b> Move</li>
-      <li><b>E:</b> Pick or Drop Item</li>
-      <li><b>Enter:</b> Enter/Exit Truck</li>
-      <li><b>H:</b> Horn</li>
-    </ul>
+  <div class="main">
+    <canvas id="game" width="900" height="600" tabindex="0" aria-label="E-Cycle Canvas"></canvas>
+
+    <div class="ui">
+      <div class="panel row">
+        <button id="start" class="btn">Start</button>
+        <button id="pause" class="btn ghost">Pause</button>
+        <button id="quit" class="btn ghost">Quit</button>
+        <button id="mute" class="btn ghost">Mute</button>
+      </div>
+
+      <div class="panel">
+        <div class="row"><button id="pick" class="btn ghost">Pick/Drop (E)</button><button id="enter" class="btn ghost">Enter/Exit (Enter)</button></div>
+        <p class="small">Controls: WASD / Arrow keys to move. E to pick/drop. Enter to enter/exit truck. **H for Horn (Truck only).**</p>
+      </div>
+
+      <div class="panel">
+        <h3>Upgrades</h3>
+        <div class="row"><button id="upSpeed" class="btn ghost">Upgrade Speed (50)</button><button id="upCap" class="btn ghost">Upgrade Cap (80)</button></div>
+        <div class="small">Points: <span id="points">0</span></div>
+      </div>
+      
+      <div class="panel">
+        <h3>Appearance</h3>
+        <div class="row" style="justify-content:space-between;">
+          <label for="pColor" class="small">Avatar Shirt:</label>
+          <input type="color" id="pColor" value="#2b6bb0">
+        </div>
+        <div class="row" style="justify-content:space-between;">
+          <label for="tcColor" class="small">Truck Cab:</label>
+          <input type="color" id="tcColor" value="#00a6d6">
+        </div>
+        <p class="small">Truck body is now fixed to White for stability.</p>
+      </div>
+
+      <div class="panel small">Mini project — Educational game about e‑waste management. Built for project/demo.</div>
+    </div>
   </div>
 
-  <script src="script.js"></script>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  
+  // --- UI Elements ---
+  const startBtn = document.getElementById('start');
+  const pauseBtn = document.getElementById('pause');
+  const quitBtn = document.getElementById('quit');
+  const muteBtn = document.getElementById('mute');
+  const pickBtn = document.getElementById('pick');
+  const enterBtn = document.getElementById('enter');
+  const upSpeed = document.getElementById('upSpeed');
+  const upCap = document.getElementById('upCap');
+  const scoreEl = document.getElementById('score');
+  const bestScoreEl = document.getElementById('bestScore'); 
+  const gameTimeEl = document.getElementById('gameTime');   
+  const invEl = document.getElementById('inventory');
+  const capEl = document.getElementById('capacity');
+  const modeLabel = document.getElementById('modeLabel');
+  const pointsEl = document.getElementById('points');
+  const pColorInput = document.getElementById('pColor');
+  // const tbColorInput = document.getElementById('tbColor'); // REMOVED
+  const tcColorInput = document.getElementById('tcColor');
+
+  // --- Game State & Customization Variables ---
+  let running = false, paused = false, muted = false;
+  let score = 0, points = 0;
+  let inventory = 0, capacity = 3; 
+  let bestScore = 0; 
+  const BASE_TRUCK_W = 68; 
+  let mode = 'foot'; 
+  
+  // Customization defaults
+  let playerColor = '#2b6bb0'; 
+  const FIXED_TRUCK_BODY_COLOR = '#ffffff'; // FIXED TRUCK BODY COLOR
+  let truckCabColor = '#00a6d6';
+  
+  // Day/Night Cycle variables
+  const DAY_DURATION_MS = 30000; 
+  let dayCycleTime = 0;
+  let isDay = true;
+  let totalElapsedTime = 0;
+
+  // Spawning Indicator variables
+  let spawnIndicator = null; 
+
+  // --- Game Objects ---
+  const player = { x: 120, y: 120, w: 28, h: 34, speed: 2.6, inTruck: false };
+  const truck = { x: 260, y: 200, w: BASE_TRUCK_W, h: 40, speed: 3.0 }; 
+
+  const buildings = [
+    { x: 40, y: 40, w: 140, h: 100, type: 'house', color: '#8b6b9a' },
+    { x: 380, y: 40, w: 160, h: 110, type: 'office', color: '#688d9c' },
+    { x: 700, y: 40, w: 160, h: 120, type: 'shop', color: '#9c6878' },
+    { x: 550, y: 400, w: 300, h: 160, type: 'recycling', isCenter: true, color: '#123b2f' },
+    { x: 40, y: 400, w: 250, h: 160, type: 'park', color: '#448b44' } 
+  ];
+
+  let items = [];
+  let glowActive = false;
+  let glowTimer = 0;
+  let floatingText = null;
+
+  // --- Global Truck Image Object ---
+  let truckImg = new Image(); 
+
+  // --- SVG Data URLs (Assets - functions for dynamic colors) ---
+  const AS = {
+    person: (color) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="28" height="36"><circle cx="14" cy="8" r="6" fill="#f1c27d"/><rect x="8" y="16" width="12" height="16" rx="4" fill="${color}"/></svg>`),
+    // MODIFIED: Removed bodyColor parameter, fixed to use FIXED_TRUCK_BODY_COLOR
+    truck: (w, cabColor) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="40" viewBox="0 0 ${w} 40"><rect x="0" y="4" width="${w-28}" height="32" rx="6" fill="${FIXED_TRUCK_BODY_COLOR}"/><rect x="${w-28}" y="8" width="26" height="24" rx="4" fill="${cabColor}"/></svg>`),
+    phone: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect rx="3" x="6" y="2" width="12" height="20" fill="#4dabf7"/><rect x="8" y="4" width="8" height="14" fill="#66d9ef"/><circle cx="12" cy="19" r="1.5" fill="#fff"/></svg>'),
+    battery: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="10" width="16" height="6" rx="1" fill="#FF4500"/><rect x="19" y="11" width="2" height="4" fill="#FF8C00"/></svg>'),
+    laptop: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="4" y="15" width="16" height="2" fill="#333"/><path d="M5 15L6 5h12l1 10z" fill="#444"/><rect x="6" y="7" width="12" height="6" fill="#555"/></svg>'),
+    icon_house: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"><rect x="5" y="15" width="20" height="10" fill="#f8f9fa"/><path d="M15 5l10 10H5z" fill="#e9ecef"/></svg>'),
+    icon_office: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"><rect x="8" y="5" width="14" height="20" fill="#ced4da"/><rect x="10" y="7" width="4" height="4" fill="#4dabf7"/><rect x="16" y="7" width="4" height="4" fill="#4dabf7"/><rect x="10" y="14" width="4" height="4" fill="#4dabf7"/><rect x="16" y="14" width="4" height="4" fill="#4dabf7"/></svg>'),
+    icon_shop: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"><path d="M7 23h16l-1-14H8z" fill="#ffd43b"/><rect x="14" y="16" width="2" height="5" fill="#333"/></svg>'),
+    icon_park: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="18" r="8" fill="#51cf66"/><rect x="14" y="18" width="2" height="7" fill="#845c40"/></svg>'),
+    icon_recycling: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"><path d="M15 5L10 15h10zm0 10l5 10H10z" fill="#00ff00" stroke="#000000" stroke-width="1.5"/><path d="M15 15l-5 10h10z" fill="#00ff00" stroke="#000000" stroke-width="1.5" transform="rotate(120, 15, 15)"/><path d="M15 15l-5 10h10z" fill="#00ff00" stroke="#000000" stroke-width="1.5" transform="rotate(240, 15, 15)"/></svg>')
+  };
+
+  // --- Static Asset Loading ---
+  const IMG = {};
+  function loadStaticAssets() {
+      IMG.phone = new Image(); IMG.phone.src = AS.phone;
+      IMG.battery = new Image(); IMG.battery.src = AS.battery;
+      IMG.laptop = new Image(); IMG.laptop.src = AS.laptop;
+      IMG.icon_house = new Image(); IMG.icon_house.src = AS.icon_house;
+      IMG.icon_office = new Image(); IMG.icon_office.src = AS.icon_office;
+      IMG.icon_shop = new Image(); IMG.icon_shop.src = AS.icon_shop;
+      IMG.icon_park = new Image(); IMG.icon_park.src = AS.icon_park;
+      IMG.icon_recycling = new Image(); IMG.icon_recycling.src = AS.icon_recycling;
+  }
+  loadStaticAssets();
+
+  const TEMPLATES = [
+    { name: 'Phone', key: 'phone', score: 20 },
+    { name: 'Battery', key: 'battery', score: 24 },
+    { name: 'Laptop', key: 'laptop', score: 30 }
+  ];
+
+  // --- Helper Functions ---
+  function rand(min, max){ return Math.floor(Math.random()*(max-min+1))+min; }
+  function rectOverlap(a,b){ return !(a.x + (a.w||0) < b.x || a.x > b.x + b.w || a.y + (a.h||0) < b.y || a.y > b.y + b.h); }
+  
+  function updateTruckSize(){
+    truck.w = BASE_TRUCK_W + (capacity - 3) * 8;
+  }
+
+  // MODIFIED: Helper function now only takes truckCabColor (FIXED_TRUCK_BODY_COLOR is internal)
+  function updateTruckImage() {
+    const truckImgData = AS.truck(truck.w, truckCabColor);
+    truckImg.src = truckImgData;
+  }
+
+  function spawnItem(){
+    const t = TEMPLATES[rand(0,TEMPLATES.length-1)];
+    const size = 30;
+    let x = rand(20, canvas.width - size - 20);
+    let y = rand(80, canvas.height - size - 40);
+    for (const b of buildings){ if (!(x + size < b.x || x > b.x + b.w || y + size < b.y || y > b.y + b.h)) { x = b.x + b.w + 12; y = b.y + b.h + 12; } }
+    const img = IMG[t.key];
+    items.push({ id: Date.now()+Math.random(), name: t.name, img, x, y, w: size, h: size, score: t.score, picked:false });
+
+    // Activate Spawning Indicator
+    spawnIndicator = { x: x + size/2, y: y + size/2, time: Date.now(), duration: 500 }; 
+  }
+
+  // --- Drawing Functions ---
+  function drawRoads(){
+    const dayGrass = '#3cb371';
+    const dayRoad = '#4a4a4a';
+    const nightGrass = '#1a4329';
+    const nightRoad = '#2c2c2c';
+
+    // Interpolate colors based on time of day (0 to 1 for smooth transition)
+    const cycleProgress = dayCycleTime / DAY_DURATION_MS;
+    const lerp = (a, b, t) => {
+        const ar = parseInt(a.slice(1, 3), 16), ag = parseInt(a.slice(3, 5), 16), ab = parseInt(a.slice(5, 7), 16);
+        const br = parseInt(b.slice(1, 3), 16), bg = parseInt(b.slice(3, 5), 16), bb = parseInt(b.slice(5, 7), 16);
+        
+        let t_adj = isDay ? cycleProgress : 1 - cycleProgress; 
+        t_adj = Math.sin(t_adj * Math.PI / 2); 
+
+        const r = Math.round(ar + (br - ar) * t_adj).toString(16).padStart(2, '0');
+        const g = Math.round(ag + (bg - ag) * t_adj).toString(16).padStart(2, '0');
+        const b_hex = Math.round(ab + (bb - ab) * t_adj).toString(16).padStart(2, '0');
+        return `#${r}${g}${b_hex}`;
+    };
+
+    const currentGrass = isDay ? lerp(dayGrass, nightGrass, cycleProgress) : lerp(nightGrass, dayGrass, cycleProgress);
+    const currentRoad = isDay ? lerp(dayRoad, nightRoad, cycleProgress) : lerp(nightRoad, dayRoad, cycleProgress);
+    const markingColor = isDay ? '#ffffff' : '#444444';
+
+    // Terrain/Grass
+    ctx.fillStyle = currentGrass; 
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // Roads
+    ctx.fillStyle = currentRoad; 
+    ctx.fillRect(0, 200, canvas.width, 100); 
+    ctx.fillRect(300, 0, 100, canvas.height); 
+    
+    // Road Markings
+    ctx.strokeStyle = markingColor;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([15, 15]);
+    ctx.beginPath();
+    ctx.moveTo(0, 250); ctx.lineTo(canvas.width, 250); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(350, 0); ctx.lineTo(350, canvas.height); ctx.stroke();
+    ctx.setLineDash([]); 
+  }
+
+  function drawBuildings(){
+    for (const b of buildings){
+      // GREEN GLOW EFFECT (Delivery Center)
+      if (b.isCenter && glowActive){
+          const t = Date.now() - glowTimer;
+          const duration = 1000;
+          const progress = Math.min(1, t / duration); 
+          const alpha = Math.max(0, (1 - progress) * 0.8); 
+          const size = progress * 10; 
+          ctx.fillStyle = `rgba(0, 255, 0, ${alpha})`;
+          ctx.fillRect(b.x - size, b.y - size, b.w + size * 2, b.h + size * 2);
+          if (progress >= 1) glowActive = false;
+      }
+
+      // Draw Building
+      ctx.fillStyle = b.color;
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = '#333';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+
+      // Detail/Window effect (Window lights only on at night)
+      if (b.type === 'house' || b.type === 'office' || b.type === 'shop'){
+        ctx.fillStyle = isDay ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,100,0.7)'; 
+        ctx.fillRect(b.x + 10, b.y + 10, b.w - 20, b.h - 20);
+      }
+      
+      // Draw ICON
+      const iconKey = `icon_${b.type}`;
+      const icon = IMG[iconKey];
+      if(icon && icon.complete) { 
+        const iconSize = 30;
+        const iconX = b.x + b.w / 2 - iconSize / 2;
+        const iconY = b.y + b.h / 2 - iconSize / 2 - 10;
+        ctx.drawImage(icon, iconX, iconY, iconSize, iconSize);
+        
+        // Add small text label beneath
+        ctx.fillStyle = b.isCenter ? '#00ff00' : '#e6fbff'; 
+        ctx.font = '12px Inter'; 
+        ctx.textAlign = 'center'; 
+        const label = b.isCenter ? 'RECYCLE' : b.type.toUpperCase();
+        ctx.fillText(label, b.x + b.w/2, b.y + b.h/2 + 20);
+      } 
+    }
+  }
+
+  // Draws the sun/moon indicator and atmosphere
+  function drawAtmosphere(){
+    const cycleProgress = dayCycleTime / DAY_DURATION_MS;
+    const sunMoonAlpha = Math.sin(cycleProgress * Math.PI); 
+    
+    // Night Sky/Atmosphere (Dark Blue Overlay)
+    if (!isDay){
+        const nightAlpha = 0.8 * (1 - sunMoonAlpha); 
+        ctx.fillStyle = `rgba(0, 0, 40, ${nightAlpha})`;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    
+    // Draw Sun or Moon indicator
+    const indicatorSize = 30;
+    const indicatorX = canvas.width - indicatorSize - 10;
+    const indicatorY = indicatorSize + 10;
+    
+    if (isDay) {
+        ctx.fillStyle = `rgba(255, 255, 0, ${sunMoonAlpha * 0.8 + 0.2})`; 
+        ctx.beginPath();
+        ctx.arc(indicatorX, indicatorY, indicatorSize/2, 0, Math.PI * 2);
+        ctx.fill();
+    } else {
+        ctx.fillStyle = `rgba(200, 200, 255, ${sunMoonAlpha * 0.8 + 0.2})`; 
+        ctx.beginPath();
+        ctx.arc(indicatorX, indicatorY, indicatorSize/2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+  }
+
+  function drawFloatingText(){
+    if (!floatingText) return;
+    const t = Date.now() - floatingText.time;
+    const duration = floatingText.duration;
+    if (t > duration) { floatingText = null; return; }
+
+    const progress = t / duration; 
+    const alpha = Math.max(0, 1 - progress * 2); 
+    const yOffset = progress * 30; 
+
+    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+    ctx.font = 'bold 16px Inter';
+    ctx.textAlign = 'center';
+    ctx.fillText(floatingText.text, floatingText.x, floatingText.y - yOffset);
+  }
+  
+  function drawPlayerIndicator(x, y){
+      ctx.fillStyle = player.inTruck ? '#00aaff' : '#00ff00';
+      ctx.beginPath();
+      ctx.moveTo(x, y - 10);
+      ctx.lineTo(x - 6, y - 20);
+      ctx.lineTo(x + 6, y - 20);
+      ctx.closePath();
+      ctx.fill();
+  }
+
+  // Draw the Spawning Indicator
+  function drawSpawnIndicator() {
+    if (!spawnIndicator) return;
+    const t = Date.now() - spawnIndicator.time;
+    const duration = spawnIndicator.duration;
+    if (t > duration) { spawnIndicator = null; return; }
+
+    const progress = t / duration; 
+    const alpha = Math.max(0, 1 - progress * 4); 
+    const radius = 10 + progress * 20; 
+
+    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(spawnIndicator.x, spawnIndicator.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawRoads(); 
+    drawAtmosphere(); 
+    drawBuildings();
+    
+    // items (E-waste)
+    for (const it of items){ 
+      if (it.picked) continue; 
+      ctx.fillStyle='rgba(0,0,0,0.35)'; 
+      ctx.beginPath(); 
+      ctx.ellipse(it.x + it.w/2, it.y + it.h + 6, it.w/2.2, 6, 0,0,Math.PI*2); 
+      ctx.fill(); 
+      if (it.img && it.img.complete) ctx.drawImage(it.img, it.x + (it.w - 24)/2, it.y + (it.h - 24)/2, 24, 24); 
+      else { ctx.fillStyle='#0ee6c9'; ctx.fillRect(it.x,it.y,it.w,it.h); } 
+    }
+
+    drawSpawnIndicator(); 
+    
+    // TRUCK (Draws the image loaded by updateTruckImage, which uses the fixed body color)
+    if (truckImg.complete) ctx.drawImage(truckImg, truck.x, truck.y, truck.w, truck.h);
+    // Fallback to the fixed color if image hasn't loaded 
+    else { ctx.fillStyle=FIXED_TRUCK_BODY_COLOR; ctx.fillRect(truck.x, truck.y, truck.w, truck.h); }
+    
+    // Truck Label
+    ctx.fillStyle='#031024'; 
+    ctx.font='bold 14px Arial'; 
+    ctx.textAlign='center'; 
+    ctx.fillText('TRUCK', truck.x + truck.w/2, truck.y + truck.h/2 + 4);
+    
+    // PLAYER
+    const playerImgData = AS.person(playerColor);
+    const playerImg = new Image();
+    playerImg.src = playerImgData;
+
+    if (player.inTruck){
+      if (playerImg.complete) ctx.drawImage(playerImg, truck.x + truck.w - 22, truck.y + 4, 18, 18);
+    } else {
+      if (playerImg.complete) ctx.drawImage(playerImg, player.x, player.y, player.w, player.h);
+      else { ctx.fillStyle='#ffdd66'; ctx.fillRect(player.x, player.y, player.w, player.h); }
+    }
+    
+    // Player Indicator
+    const indicatorX = player.inTruck ? truck.x + truck.w/2 : player.x + player.w/2;
+    const indicatorY = player.inTruck ? truck.y : player.y;
+    drawPlayerIndicator(indicatorX, indicatorY);
+
+    drawFloatingText(); 
+  }
+
+  // --- Game Loop and Controls ---
+  const keys = {};
+  window.addEventListener('keydown', e => { 
+    keys[e.key.toLowerCase()] = true; 
+    if (e.key === 'Enter') toggleEnter(); 
+    if (e.key.toLowerCase() === 'e') pickDrop(); 
+    if (e.key.toLowerCase() === 'h') useHorn(); 
+  });
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+  function useHorn(){
+    if (player.inTruck){
+        playSound(550, 0.1); 
+    } else {
+        playSound(200, 0.05); 
+    }
+  }
+
+  function formatTime(ms) {
+    const totalSeconds = Math.floor(ms / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+  }
+
+  function update(dt){
+    if (!running || paused) return;
+    
+    // Day/Night Cycle Logic 
+    dayCycleTime += dt;
+    totalElapsedTime += dt;
+    if (dayCycleTime >= DAY_DURATION_MS) {
+        dayCycleTime -= DAY_DURATION_MS; 
+        isDay = !isDay;
+        playSound(isDay ? 1000 : 600, 0.1); 
+    }
+    
+    // Update Time HUD
+    gameTimeEl.textContent = formatTime(totalElapsedTime);
+
+
+    let vx = 0, vy = 0;
+    if (keys['arrowleft'] || keys['a']) vx = -1;
+    if (keys['arrowright'] || keys['d']) vx = 1;
+    if (keys['arrowup'] || keys['w']) vy = -1;
+    if (keys['arrowdown'] || keys['s']) vy = 1;
+    if (vx !== 0 && vy !== 0){ vx *= 0.7071; vy *= 0.7071; }
+    const s = (player.inTruck ? truck.speed : player.speed) * (dt/16.67);
+    
+    // Movement logic
+    if (player.inTruck){ 
+      truck.x += vx * s; truck.y += vy * s;
+      truck.x = Math.max(0, Math.min(canvas.width - truck.w, truck.x));
+      truck.y = Math.max(0, Math.min(canvas.height - truck.h, truck.y));
+      player.x = truck.x + truck.w - 22; player.y = truck.y + 4;
+    } else { 
+      player.x += vx * player.speed * (dt/16.67);
+      player.y += vy * player.speed * (dt/16.67);
+      player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
+      player.y = Math.max(0, Math.min(canvas.height - player.h, player.y));
+    }
+
+    // Delivery logic
+    const center = buildings.find(b => b.isCenter);
+    if (inventory > 0 && player.inTruck && rectOverlap(truck, center)){
+      const deliveryScore = inventory * 20;
+      const deliveryPoints = inventory * 10;
+      score += deliveryScore;
+      points += deliveryPoints;
+      inventory = 0;
+      items = items.filter(it => !it.picked); 
+      
+      glowActive = true;
+      glowTimer = Date.now();
+      
+      const text = `+${deliveryScore} Score / +${deliveryPoints} Pts — Recycled!`;
+      floatingText = { x: truck.x + truck.w / 2, y: truck.y - 10, text, time: Date.now(), duration: 2000 };
+      
+      playSound(1200,0.06); 
+      updateHUD();
+    }
+
+    // Spawn logic
+    spawnTimer += dt;
+    if (spawnTimer > spawnInterval){ spawnItem(); spawnTimer = 0; spawnInterval = Math.max(700, spawnInterval - 6); }
+  }
+
+  function pickDrop(){
+    const actor = player.inTruck ? truck : player;
+    if (inventory >= capacity){ alert(`Capacity full (${inventory}/${capacity}). Deliver to Recycling Center!`); return false; }
+    let nearest = null, nd = 9999;
+    const ax = actor.x + (actor.w||0)/2, ay = actor.y + (actor.h||0)/2;
+    for (const it of items){ if (it.picked) continue; const dx = (it.x + it.w/2) - ax; const dy = (it.y + it.h/2) - ay; const d = Math.hypot(dx,dy); if (d < nd){ nd = d; nearest = it; } }
+    
+    if (nearest && nd < 56){ 
+      nearest.picked = true; 
+      inventory += 1; 
+      playSound(900,0.06); 
+      updateHUD(); 
+      return true; 
+    } else {
+      alert('No e-waste nearby to pick. Move closer to items.');
+      return false;
+    }
+  }
+
+  function toggleEnter(){ 
+    const dx = (player.x + player.w/2) - (truck.x + truck.w/2); 
+    const dy = (player.y + player.h/2) - (truck.y + truck.h/2); 
+    const d = Math.hypot(dx,dy); 
+    
+    if (d > 64 && !player.inTruck){ 
+      alert('Move closer to the truck to enter it.'); 
+      return; 
+    } 
+    
+    player.inTruck = !player.inTruck; 
+    mode = player.inTruck ? 'truck' : 'foot'; 
+    document.getElementById('modeLabel').textContent = player.inTruck ? 'In Truck (drive)' : 'On Foot'; 
+    
+    if (player.inTruck){ 
+      player.x = truck.x + truck.w - 22; 
+      player.y = truck.y + 4; 
+    }
+  }
+
+  // --- HUD & Sound ---
+  function updateHUD(){ 
+    scoreEl.textContent = score; 
+    bestScoreEl.textContent = bestScore; 
+    invEl.textContent = inventory; 
+    capEl.textContent = capacity; 
+    pointsEl.textContent = points; 
+  }
+  function playSound(freq,dur=0.06){ if (muted) return; try{ const ctx = new (window.AudioContext || window.webkitAudioContext)(); const o = ctx.createOscillator(); const g = ctx.createGain(); o.type='sine'; o.frequency.value = freq; g.gain.value = 0.03; o.connect(g); g.connect(ctx.destination); o.start(); setTimeout(()=>{ o.stop(); o.disconnect(); g.disconnect(); ctx.close().catch(()=>{}); }, dur*1000); }catch(e){} }
+
+  // --- UI Bindings ---
+  startBtn.addEventListener('click', ()=>{ 
+    if (running) return; 
+    running = true; 
+    paused = false; 
+    score=0; points=loadState().points || 0; 
+    inventory=0; capacity=loadState().capacity || 3; 
+    bestScore=loadState().best || 0;
+    dayCycleTime = 0; 
+    isDay = true;
+    totalElapsedTime = 0;
+    
+    player.x=120; player.y=120; truck.x=400; truck.y=400; player.inTruck=false; 
+    items=[]; 
+    for(let i=0;i<6;i++) spawnItem(); 
+    spawnInterval = 2000; 
+    spawnTimer = 0; 
+    startTime = Date.now(); 
+    updateTruckSize();
+    updateTruckImage(); 
+    updateHUD(); 
+    lastTime=0; 
+    requestAnimationFrame(loop); 
+  });
+  pauseBtn.addEventListener('click', ()=>{ paused = !paused; pauseBtn.textContent = paused ? 'Resume' : 'Pause'; if (!paused) lastTime=0, requestAnimationFrame(loop); });
+  quitBtn.addEventListener('click', ()=>{ 
+    if (confirm('Quit simulation? Progress saved locally.')){ 
+      running=false; 
+      bestScore = Math.max(bestScore, score); 
+      saveState(); 
+      updateHUD(); 
+      alert('Progress saved. Best Score: ' + bestScore); 
+    } 
+  });
+  muteBtn.addEventListener('click', ()=>{ muted = !muted; muteBtn.textContent = muted ? 'Unmute' : 'Mute'; });
+  pickBtn.addEventListener('click', pickDrop); enterBtn.addEventListener('click', toggleEnter);
+  
+  // Upgrade Bindings
+  upSpeed.addEventListener('click', ()=>{ if (points >= 50){ points -= 50; player.speed += 0.4; truck.speed += 0.6; pointsEl.textContent = points; playSound(880,0.06); saveState(); } else alert('Need 50 points'); });
+  upCap.addEventListener('click', ()=>{ 
+    if (points >= 80){ 
+      points -= 80; 
+      capacity += 1; 
+      updateTruckSize(); 
+      updateTruckImage(); 
+      pointsEl.textContent = points; 
+      capEl.textContent = capacity; 
+      playSound(880,0.06); 
+      saveState();
+    } else alert('Need 80 points'); 
+  });
+  
+  // Customization Bindings & Saving
+  function handleColorChange(e, prop) {
+    if (prop === 'playerColor') playerColor = e.target.value;
+    // Removed truckBodyColor handling
+    if (prop === 'truckCabColor') truckCabColor = e.target.value;
+    updateTruckImage(); 
+    saveState();
+  }
+
+  pColorInput.addEventListener('input', (e) => handleColorChange(e, 'playerColor'));
+  // Removed tbColorInput listener
+  tcColorInput.addEventListener('input', (e) => handleColorChange(e, 'truckCabColor'));
+
+
+  // --- Persistence ---
+  const SAVE_KEY = 'ecity_v19_save'; // New Save Key
+  function saveState(){ 
+    const data = { 
+        points, capacity, 
+        playerColor, truckCabColor, // truckBodyColor removed
+        best: Math.max((loadState().best||0), score) 
+    }; 
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data)); 
+  }
+  
+  function loadState(){ try{ return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; }catch(e){ return {}; } }
+  
+  (function restore(){ 
+    try {
+        const s = loadState(); 
+        points = s.points || 0; 
+        capacity = s.capacity || 3; 
+        bestScore = s.best || 0;
+
+        playerColor = s.playerColor || '#2b6bb0';
+        // truckBodyColor no longer loaded
+        truckCabColor = s.truckCabColor || '#00a6d6'; 
+
+        // Update UI inputs
+        pColorInput.value = playerColor;
+        // tbColorInput removed
+        tcColorInput.value = truckCabColor;
+
+        updateTruckSize(); 
+        updateTruckImage(); 
+        updateHUD(); 
+    } catch (e) {
+        console.error("Failed to restore game state:", e);
+    }
+  })();
+
+  // --- Main Loop ---
+  let lastTime = 0; let spawnTimer = 0; let spawnInterval = 2000; let startTime = 0;
+  function loop(ts){ 
+    if (!running || paused) return; 
+    if(!lastTime) lastTime = ts; 
+    const dt = ts - lastTime; 
+    lastTime = ts; 
+    update(dt); 
+    draw(); 
+    requestAnimationFrame(loop); 
+  }
+
+  // --- Initial Draw ---
+  ctx.fillStyle = '#0b2b27'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = '#e6fbff'; ctx.font = '18px Arial'; ctx.fillText('Mini project — E-waste Management Game', 20, 40);
+  ctx.font = '14px Arial'; ctx.fillText('Click Start to play. Controls: WASD / Arrow keys, E pick/drop, Enter enter/exit truck. H for Horn.', 20, 68);
+  updateHUD(); 
+
+})(); // IIFE end
+</script>
 </body>
 </html>
